@@ -170,6 +170,7 @@ html.locked #calView,html.locked #dayView{visibility:hidden}
 @media(max-width:700px){.ddRow{grid-template-columns:minmax(0,1fr) minmax(0,1fr) auto}.ddRow input[type=text]{grid-column:1/3;grid-row:1}.ddRow button{grid-column:3;grid-row:1}.ddRow input[type=date]{grid-column:1/2}.ddRow select{grid-column:2/4}}
 .yr .txt a{color:var(--coral);text-decoration:underline;text-underline-offset:2px}
 .pvs{display:flex;flex-wrap:wrap;gap:8px;margin-top:10px;align-items:flex-start}
+.body>.pvs{margin:8px 0 10px}.body>.txt+.txt{margin-top:0}
 .pvs .pv{flex:1 1 100%}
 .ph{flex:0 0 calc((100% - 16px)/3);aspect-ratio:2252/4000;border-radius:12px;overflow:hidden;background:var(--coralSoft);display:block}
 .ph.land{aspect-ratio:4000/2252}
@@ -186,6 +187,7 @@ html.locked #calView,html.locked #dayView{visibility:hidden}
 .pv .ds{font-size:13px;color:var(--muted);display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
 .pv .st{font-size:12px;color:var(--muted)}
 .pv.loading .tt{color:var(--muted);font-weight:400}
+.pvBtns{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-top:6px}.pvBtns button{min-height:36px;font-size:14px;padding:0 12px;background:transparent}.pvBtns a{font-size:14px;color:var(--coral)}
 @media(max-width:600px){.pv{grid-template-columns:96px minmax(0,1fr)}}
 #pasteBox{width:100%;min-height:90px;margin-top:10px;background:none;font-size:14px;line-height:1.5}
 @media(max-width:600px){.top{grid-template-columns:1fr auto}.top>div{grid-column:1/-1}.rings{width:128px;position:absolute;right:max(4vw,12px);top:calc(14px + env(safe-area-inset-top))}.band{position:relative;padding-bottom:76px}
@@ -626,7 +628,7 @@ function render(){
     if(!valid(y))return pre+`<li class="yr none${fd}"><div><span class="y">${y}</span><span class="ago">${agoTxt}</span></div><div class="empty">이 해엔 ${m}월 ${d}일이 없었어요.</div></li>`;
     const mo=e&&MOOD[e.mood]?`<span class="mood"><span class="e" aria-hidden="true">${MOOD[e.mood][1]}</span>${MOOD[e.mood][2]}</span>`:'';
     const fold=ago>=5?`<button data-close="${id}">접기 ▴</button>`:'';
-    const body=e?`${mo}<div class="txt">${linkify(stripUrls(hideStarLinks(e.text),findUrls(e.text).filter(u=>photoOf(u,e))))}</div>${previewHtml(id,e)}<div class="acts">${fold}<button data-edit="${y}">고치기</button><button class="${armedDel===id?'danger':''}" data-del="${id}">${armedDel===id?'정말 지울까요?':'지우기'}</button></div>`
+    const body=e?`${mo}<div class="body">${bodyHtml(id,e)}</div><div class="acts">${fold}<button data-edit="${y}">고치기</button><button class="${armedDel===id?'danger':''}" data-del="${id}">${armedDel===id?'정말 지울까요?':'지우기'}</button></div>`
       :`<div class="empty">기록 없음</div><div class="acts"><button data-edit="${y}">이 해에 쓰기</button></div>`;
     return pre+`<li class="yr${fd}${y===TY?' now':''}${e?'':' none'}"><div><span class="y">${y}</span><span class="ago">${agoTxt} · ${wd(y)}요일</span></div><div>${body}</div></li>`;
   }).join('');
@@ -763,25 +765,72 @@ function photoOf(u,e){const p={...(quickPreview(u)||{}),...((e.previews||{})[u]|
 function previewHtml(id,e){
   const urls=findUrls(e.text);if(!urls.length)return '';
   const pv=e.previews||{};
-  return '<div class="pvs">'+urls.map(u=>{
+  return '<div class="pvs">'+urls.map(u=>pvBlock(id,e,u)).join('')+'</div>';
+}
+const pvOK=x=>!!(x&&(x.image||x.title));
+function pvBlock(id,e,u){
+  const pv=Object.fromEntries(Object.entries(e.previews||{}).filter(([,v])=>pvOK(v)));{
     const p={...(quickPreview(u)||{}),...(pv[u]||{})},img=safeHttps(p.image),title=p.title||'',pending=!pv[u]&&!quickPreview(u)&&!pvFailed.has(u);
+    if(!img&&!pv[u]&&pvFailed.has(u)){
+      const why=pvFailed.get(u)==='quota'?'오늘 미리보기 무료 사용량을 다 썼어요. 내일 열면 자동으로 다시 불러와요.':'이 링크에서 사진을 못 가져왔어요. 잠시 뒤 다시 시도해 보세요.';
+      return `<div class="pv noimg pvfail"><span class="tx"><span class="tt">사진을 아직 못 불러왔어요</span><span class="ds">${esc(why)}</span><span class="pvBtns"><button type="button" data-pvretry="${esc(u)}" data-pvid="${esc(id)}">다시 시도</button><a href="${esc(u)}" target="_blank" rel="noopener noreferrer">원래 링크 열기</a></span></span></div>`;
+    }
     if(img)return `<a class="ph" href="${esc(u)}" target="_blank" rel="noopener noreferrer" aria-label="사진 크게 보기"><img src="${esc(img)}" alt="" loading="lazy" referrerpolicy="no-referrer"></a>`;
     const pend=pending?(entries[id]&&findUrls(entries[id].text).includes(u)?'미리보기 불러오는 중…':'저장하면 미리보기를 불러와요'):'';
     const tt=(title||pend)?`<span class="tt">${esc(title||pend)}</span>`:(img?'':`<span class="tt">${esc(hostOf(u))}</span>`);
     return `<a class="pv${img?' big':' noimg'}${pending?' loading':''}" href="${esc(u)}" target="_blank" rel="noopener noreferrer">${img?`<span class="im"><img src="${esc(img)}" alt="" loading="lazy" referrerpolicy="no-referrer"></span>`:''}<span class="tx">${tt}${p.desc?`<span class="ds">${esc(p.desc)}</span>`:''}<span class="st">${esc(p.site||hostOf(u))}</span></span></a>`;
-  }).join('')+'</div>';
+  }
+}
+/* 본문 속 링크 자리에 사진·카드를 끼워 넣기 */
+function bodyHtml(id,e){
+  const t=String(e.text||''),seen=new Set(),segs=[];let last=0,pendCards=[];
+  const pushText=x=>{if(x)segs.push({k:'t',v:x})};
+  const re=/(\*\*[ \t]*)?(https?:\/\/[^\s<>"'`]+)/g;
+  for(const m of t.matchAll(re)){
+    const raw=m[2],u=trimUrl(raw);let end=m.index+m[0].length-(raw.length-u.length);
+    let star=!!m[1];
+    if(star){const tail=t.slice(end).match(/^[ \t]*\*\*/);if(tail)end+=tail[0].length;else star=false}
+    const before=t.slice(last,m.index)+(m[1]&&!star?m[1]:'');
+    const first=!seen.has(u);seen.add(u);
+    const photo=photoOf(u,e);
+    if(photo||star){
+      pushText(before);
+      if(first)segs.push({k:'b',v:pvBlock(id,e,u)});
+    }else{
+      pushText(before);segs.push({k:'l',v:u});
+      if(first)pendCards.push(u);
+    }
+    last=end;
+    // 일반 링크 카드는 그 줄이 끝나는 곳에
+    if(pendCards.length){const nl=t.indexOf('\n',last);const lineEnd=nl<0?t.length:nl;
+      if(!/https?:\/\//.test(t.slice(last,lineEnd))){pushText(t.slice(last,lineEnd));last=lineEnd;for(const c of pendCards)segs.push({k:'b',v:pvBlock(id,e,c)});pendCards=[]}}
+  }
+  pushText(t.slice(last));
+  for(const c of pendCards)segs.push({k:'b',v:pvBlock(id,e,c)});
+  // 묶기: 연속 글/링크 → .txt, 사이에 빈칸뿐인 연속 블록 → 한 줄(.pvs)
+  let html='',txt='',blocks=[];
+  const flushT=()=>{const s2=txt.replace(/^[ \t]*\n/,'').replace(/\n[ \t]*$/,'');if(s2.trim())html+=`<div class="txt">${s2}</div>`;txt=''};
+  const flushB=()=>{if(blocks.length){html+=`<div class="pvs">${blocks.join('')}</div>`;blocks=[]}};
+  for(const g of segs){
+    if(g.k==='b'){if(txt.trim()){flushB();flushT()}else txt='';blocks.push(g.v)}
+    else{const piece=g.k==='t'?esc(g.v):`<a href="${esc(g.v)}" target="_blank" rel="noopener noreferrer">${esc(g.v.length>60?g.v.slice(0,57)+'…':g.v)}</a>`;
+      if(blocks.length&&!(g.k==='t'&&!g.v.trim())){flushB()}
+      txt+=piece}
+  }
+  flushB();flushT();
+  return html;
 }
 // 깨진 사진은 숨기기
 document.addEventListener('load',ev=>{const im=ev.target;if(im&&im.tagName==='IMG'&&im.closest('.ph')&&im.naturalWidth>im.naturalHeight)im.closest('.ph').classList.add('land')},true);
 document.addEventListener('error',ev=>{const im=ev.target;if(im&&im.tagName==='IMG'&&im.closest('.ph')){im.closest('.ph').remove();return}if(im&&im.tagName==='IMG'&&im.closest('.pv')){const a=im.closest('.pv');im.closest('.im').remove();if(!a.querySelector('.tx'))a.remove();else a.classList.add('noimg')}},true);
-const pvFailed=new Set(),pvTried=new Set();let pvQuotaUntil=0;
+const pvFailed=new Map(),pvTried=new Set();let pvQuotaUntil=0;
 async function fetchMeta(u){
   const y=ytId(u);
   if(y){try{const j=await (await fetch('https://noembed.com/embed?url='+encodeURIComponent(u))).json();if(j&&j.title)return {title:String(j.title).slice(0,200),site:'YouTube',image:`https://i.ytimg.com/vi/${y}/hqdefault.jpg`,big:true}}catch(e){}
     return {site:'YouTube',image:`https://i.ytimg.com/vi/${y}/hqdefault.jpg`,big:true};}
   if(isImgUrl(u))return {image:u,big:true};
   if(Date.now()<pvQuotaUntil)throw new Error('quota');
-  const ctl=new AbortController(),tm=setTimeout(()=>ctl.abort(),9000);
+  const ctl=new AbortController(),tm=setTimeout(()=>ctl.abort(),15000);
   try{
     const r=await fetch('https://api.microlink.io/?url='+encodeURIComponent(u),{signal:ctl.signal});
     if(r.status===429){pvQuotaUntil=Date.now()+3600000;throw new Error('quota')}
@@ -793,10 +842,10 @@ async function fetchMeta(u){
 }
 async function fillPreviews(k){
   const e=entries[k];if(!e||!store)return;
-  const need=findUrls(e.text).filter(u=>!(e.previews&&e.previews[u])&&!pvTried.has(u));
+  const need=findUrls(e.text).filter(u=>!pvOK(e.previews&&e.previews[u])&&!pvTried.has(u));
   if(!need.length)return;
   const got={};
-  for(const u of need){pvTried.add(u);try{got[u]=await fetchMeta(u)}catch(err){pvFailed.add(u)}}
+  for(const u of need){pvTried.add(u);try{const r=await fetchMeta(u);if(!r||(!r.image&&!r.title))throw new Error('empty');got[u]=r;pvFailed.delete(u)}catch(err){pvFailed.set(u,err&&err.message==='quota'?'quota':'fail')}}
   const cur=entries[k];if(!cur)return;
   if(Object.keys(got).length){
     const previews={...(cur.previews||{}),...got};
@@ -804,7 +853,10 @@ async function fillPreviews(k){
   }else render();
 }
 let pvTimer=null;
-function queuePreviewFill(){clearTimeout(pvTimer);pvTimer=setTimeout(()=>{if(!store)return;for(const y of yearsShown()){const k=y+'-'+md(),e=entries[k];if(e&&(TY-y<5||opened.has(k))&&findUrls(e.text).some(u=>!(e.previews&&e.previews[u])&&!pvTried.has(u)))fillPreviews(k)}},600)}
+document.addEventListener('click',ev=>{const b=ev.target.closest('[data-pvretry]');if(!b)return;ev.preventDefault();
+  const u=b.dataset.pvretry,k=b.dataset.pvid;pvTried.delete(u);pvFailed.delete(u);pvQuotaUntil=0;b.textContent='불러오는 중…';b.disabled=true;
+  if(entries[k])fillPreviews(k);else paintEditPv();});
+function queuePreviewFill(){clearTimeout(pvTimer);pvTimer=setTimeout(()=>{if(!store)return;for(const y of yearsShown()){const k=y+'-'+md(),e=entries[k];if(e&&(TY-y<5||opened.has(k))&&findUrls(e.text).some(u=>!pvOK(e.previews&&e.previews[u])&&!pvTried.has(u)))fillPreviews(k)}},600)}
 
 function paintEditPv(){
   const el=$('#editPv');if(!el)return;
